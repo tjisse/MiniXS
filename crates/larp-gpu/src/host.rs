@@ -27,6 +27,9 @@ use crate::askwhy::{Ask, Who};
 use crate::hostmem::Pool;
 use crate::pipeline::{WindowsIdentity, set_windows_identity};
 
+mod queue_submit;
+use queue_submit::QueueHooks;
+
 /// Resource states without the console's own bits (compression hints from
 /// bit 25 up), which the host rejects.
 pub(crate) fn pc_state(state: u32) -> u32 {
@@ -3093,6 +3096,9 @@ pub(crate) struct HostList {
     pub(crate) list7: ID3D12GraphicsCommandList7,
     /// Work for submission time, in recorded order.
     deferred: Mutex<Deferred>,
+    /// Foreign work runs immediately after the prefix list is submitted.
+    queue_hook_after: Mutex<Option<crate::neural::QueueHook>>,
+    has_queue_hook: std::sync::atomic::AtomicBool,
     /// Copies the list holds (`Deferred::copies_held`), each at the place
     /// its address falls on, 0 for none: [`HostList::hold_copy`] of one of
     /// them returns with no lock. Written with `deferred` locked, and
@@ -3280,11 +3286,12 @@ struct Named {
     /// A command of the list writes it, or a barrier of the title's in the
     /// list takes it to a layout the title writes it in.
     write: bool,
+    external_barrier: bool,
 }
 
 impl Named {
     fn of(copy: &std::sync::Arc<crate::resource::HostTexture>) -> Named {
-        Named { _copy: copy.clone(), last: 0, seen: 0, write: false }
+        Named { _copy: copy.clone(), last: 0, seen: 0, write: false, external_barrier: false }
     }
 }
 
@@ -5508,7 +5515,9 @@ impl Touch {
             t.rt_read |= list.rt_read.load(Ordering::Relaxed);
             t.rt_write |= list.rt_write.load(Ordering::Relaxed);
             for (&key, n) in list.named.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-                t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).write |= n.write;
+                let texture_use = t.textures.entry(key).or_insert(TexUse { write: false, bracket: false });
+                texture_use.write |= n.write;
+                texture_use.bracket |= n.external_barrier;
             }
             {
                 let deferred = list.deferred();
@@ -7779,6 +7788,8 @@ impl Host {
                 list,
                 list7,
                 deferred: Mutex::default(),
+                queue_hook_after: Mutex::default(),
+                has_queue_hook: std::sync::atomic::AtomicBool::new(false),
                 held_lately: Default::default(),
                 scratch: Mutex::default(),
                 named: Mutex::default(),
@@ -10236,65 +10247,6 @@ impl Host {
         Ok(value)
     }
 
-    /// Sends a submission's `lists` to host queue `queue` and signals its
-    /// fence behind them: the value. Counted as sent beside the other
-    /// queue's work where that queue has work the card may still run that
-    /// this one was not told to wait for (diagnostics).
-    fn send_lists(
-        &self,
-        submitted: &mut [u64; 2],
-        queue: usize,
-        lists: &[Option<ID3D12CommandList>],
-    ) -> windows::core::Result<u64> {
-        // (None where every list of the submission was left out: then only
-        // the signal is sent.)
-        if !lists.is_empty() {
-            crate::cardzones::sending(self, queue);
-            // SAFETY: closed lists and our queue.
-            unsafe { self.queues[queue].ExecuteCommandLists(lists) };
-        }
-        #[cfg(feature = "diagnostics")]
-        {
-            let other = crate::queues::other(queue);
-            let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[queue];
-            // SAFETY: a plain query.
-            let done = unsafe { self.fences[other].GetCompletedValue() };
-            crate::queues::sent(queue, self.signalled[other].load(Ordering::Acquire) > waited.max(done));
-        }
-        #[cfg(not(feature = "diagnostics"))]
-        crate::queues::sent(queue, false);
-        self.signal(submitted, queue)
-    }
-
-    /// [`Host::send_lists`] in groups: `lists` up to each of `ends` (places
-    /// in `lists`, rising, each below its length) go to the queue with the
-    /// fence signalled behind them, then the rest as `send_lists` sends
-    /// them. The fence values behind the groups that `ends` closes, in
-    /// order, and the value behind the last. A group's signal is reached
-    /// once the card has run everything sent to the queue up to it: the
-    /// mark from which a bottom-of-pipe write at the end of its last list
-    /// counts ([`late_met`]).
-    fn send_groups(
-        &self,
-        submitted: &mut [u64; 2],
-        queue: usize,
-        lists: &[Option<ID3D12CommandList>],
-        ends: &[usize],
-    ) -> windows::core::Result<(Vec<u64>, u64)> {
-        let mut marks = Vec::with_capacity(ends.len());
-        let mut start = 0;
-        for &end in ends {
-            crate::cardzones::sending(self, queue);
-            // SAFETY: closed lists and our queue.
-            unsafe { self.queues[queue].ExecuteCommandLists(&lists[start..end]) };
-            marks.push(self.signal(submitted, queue)?);
-            crate::queues::marked(queue);
-            start = end;
-        }
-        let last = self.send_lists(submitted, queue, &lists[start..])?;
-        Ok((marks, last))
-    }
-
     /// The flights of host queue `of` the card may still be running whose
     /// fence value is above `floor`, oldest first, each with what it
     /// touches (`None`: not known), given to `f` under the line's lock,
@@ -10711,7 +10663,7 @@ impl Host {
             self.graphics_lists(&touch, 0);
         }
         let fence = crate::submitzones::host(|| {
-            self.send_lists(&mut submitted, crate::queues::GRAPHICS, &[list.list.cast().ok()])
+            self.send_lists(&mut submitted, crate::queues::GRAPHICS, &[list.list.cast().ok()], 0, &mut QueueHooks::new())
         });
         self.card_sent(crate::queues::GRAPHICS);
         let fence = match fence {
@@ -10916,6 +10868,7 @@ impl Host {
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::Submissions, 1);
         let mut lists: Vec<Option<ID3D12CommandList>> = Vec::with_capacity(2 * runs.len());
+        let mut queue_hooks = QueueHooks::new();
         // Where each run's lists start in `lists`.
         let mut firsts = Vec::with_capacity(runs.len());
         // Reuse the submitting thread's `Batch` capacity across submissions.
@@ -11080,6 +11033,9 @@ impl Host {
                 // leave are the textures' from here.
                 list.layouts_submitted();
                 lists.push(list.list.cast().ok());
+                if let Some(hook) = list.take_queue_hook() {
+                    queue_hooks.push_back((lists.len(), hook));
+                }
                 // Frame generation's colour without the interface: a copy this list recorded
                 // before the title's interface composite is the frame's (`crate::hudless`).
                 crate::hudless::submitted(list.take_hudless());
@@ -11245,7 +11201,7 @@ impl Host {
                 // thread queued it: the lists may read what any of them
                 // copies.
                 self.behind_copies(queue);
-                self.send_groups(&mut submitted, queue, &lists, &ends)
+                self.send_groups(&mut submitted, queue, &lists, &ends, &mut queue_hooks)
             });
             self.card_sent(queue);
             crate::submitzones::to(crate::submitzones::Place::After);
@@ -11319,12 +11275,15 @@ impl Host {
         crate::vmcalls::set(crate::vmcalls::Phase::Card);
         // Behind every copy the copy queue was sent so far, as above.
         self.behind_copies(crate::queues::GRAPHICS);
+        let mut offset = 0;
         for (i, group) in groups.iter().enumerate() {
             let _zone = larp_tracy::zone!("synchronous submission: run and wait");
             let started = std::time::Instant::now();
             // SAFETY: closed lists; the fence and event are ours.
             unsafe {
-                let waited = self.send_lists(&mut submitted, crate::queues::GRAPHICS, group).and_then(|value| {
+                let waited = self.send_lists(
+                    &mut submitted, crate::queues::GRAPHICS, group, offset, &mut queue_hooks,
+                ).and_then(|value| {
                     self.card_sent(crate::queues::GRAPHICS);
                     self.fences[crate::queues::GRAPHICS].SetEventOnCompletion(value, self.event)
                 });
@@ -11417,6 +11376,7 @@ impl Host {
                     tracing::debug!("  slow list command, {ms:.1} ms: {op}");
                 }
             }
+            offset += group.len();
             let _ = (i, started);
         }
         let _ = &firsts;
@@ -12003,6 +11963,7 @@ impl HostList {
         crate::texlevels::reset(std::ptr::from_ref(self) as usize);
         crate::query::reset(self);
         self.zones.reset();
+        self.take_queue_hook();
         self.named.lock().unwrap_or_else(|e| e.into_inner()).reuse();
         self.entries.lock().unwrap_or_else(|e| e.into_inner()).reuse();
         self.away.lock().unwrap_or_else(|e| e.into_inner()).reuse();
@@ -12535,7 +12496,7 @@ impl HostList {
     /// [`HostList::run_deferred`] to avoid re-locking `self.deferred` after
     /// `at_close.run(false)`.
     fn skippable_after_steps(&self) -> bool {
-        skippable_after_steps_parts(
+        !self.has_queue_hook.load(Ordering::Acquire) && skippable_after_steps_parts(
             &self.has_barrier,
             &self.queries,
             self.named.lock().unwrap_or_else(|e| e.into_inner()).is_empty(),

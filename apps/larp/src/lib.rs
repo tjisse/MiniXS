@@ -437,6 +437,9 @@ fn execute_run(opts: RunOptions<'_>) -> Result<()> {
 }
 
 pub fn run_cli() -> Result<()> {
+    if std::env::args_os().nth(1).is_some_and(|arg| arg == larp_hle::NR_ADAPTER_PROBE_ARG) {
+        return larp_hle::print_nr_adapters().map_err(anyhow::Error::msg);
+    }
     larp_hle::modules::d3d12x::shader_replace::set_embedded(
         embedded_shaders::EMBEDDED_SHADER_REPLACE,
     );

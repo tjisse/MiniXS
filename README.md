@@ -14,6 +14,7 @@
 - **Resilient texture & swapchain pipeline:** Clean descriptor slot remakes on mip promotions/drains, keeping the last complete texture mip visible on transient upload failures, swapchain recreation when the window handle changes, queue suspend/resume support, and panic-isolated pipeline worker threads.
 - **86 embedded replacement shaders:** Ships 86 clean-room HLSL replacement shaders in `shaders/replace/` compiled directly into `MiniXS.exe` (including wave-intrinsic lighting, water/volumetric mosaic fixes, RT denoising/reflections, and GPU-specific shader tuning).
 - **Upscaling & frame generation:** Built-in title upscaler plus DLSS Super Resolution, DLSS Frame Generation (`ngx` / `streamline` + 2x–6x multi-frame gen), FSR 3 Frame Generation (`2x`), dynamic resolution (`LARP_DYNRES`), and console profile selection (`series-s` / `series-x`).
+- **Optional DLSS 5 Neural Rendering:** external runtime support around the AMD FSR dispatch; disabled by default. See [the DLSS 5 guide](docs/dlss5-neural-rendering.md) for setup and controlled comparisons.
 - **Full `MiniXS-Launcher` & `VICTORY_*` compatibility:** Supports all `play` CLI flags, automatic `VICTORY_*` fallback for environment variables, sanitized session logs (`minixs-play-*.log`), `F3` perf / `F1`–`F10` overlays, and DualSense / DS4 / Xbox + Mouse & Keyboard input.
 
 ---
@@ -56,6 +57,7 @@ See [Setup & Quickstart](docs/setup-and-quickstart.md) for full CLI flags, Agili
 |---|---|
 | [Setup & Quickstart](docs/setup-and-quickstart.md) | Companion DLL layout, CLI flags, launcher setup, and NVIDIA profile |
 | [Environment Variables](docs/environment-variables.md) | `LARP_*` / `VICTORY_*` tunables (`LARP_PRESENT_WAIT`, `LARP_CHILD_GUARD`, `LARP_DYNRES`, RT, DLSS/FSR, VRAM limits) |
+| [DLSS 5 Neural Rendering](docs/dlss5-neural-rendering.md) | External RedDukeDev 1.4.1 runtime setup, CLI configuration, logging and A/B procedure |
 | [Controls & Input](docs/controls-and-input.md) | Keyboard & mouse bindings, controller support, overlays (`F1`/`F3`/`F10`), and remapping |
 | [Troubleshooting & Crashes](docs/troubleshooting-and-crashes.md) | Log locations, `zip-logs`, black-texture flicker tuning, and common crash diagnostics |
 | [Releases](docs/releases.md) | Stable vs pre-release channels and PE verification |
@@ -66,7 +68,7 @@ See [Setup & Quickstart](docs/setup-and-quickstart.md) for full CLI flags, Agili
 
 ## Building from Source
 
-MiniXS uses Rust `1.98.1` (pinned in `rust-toolchain.toml`) and the DirectX Shader Compiler (`dxc.exe`) to compile the 86 embedded replacement shaders at build time.
+MiniXS uses Rust `1.98.1` (pinned in `rust-toolchain.toml`) and the DirectX Shader Compiler (`dxc.exe`) to compile the 86 embedded replacement shaders at build time. The separate DLSS 5 runtime is user-supplied and is not built into or distributed with MiniXS; see [the DLSS 5 guide](docs/dlss5-neural-rendering.md) for runtime setup.
 
 ```powershell
 $env:DXC = "<path-to>\dxc.exe"

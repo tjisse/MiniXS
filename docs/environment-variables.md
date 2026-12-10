@@ -163,6 +163,9 @@ Set these in `Larp\bin\launch.ps1` (or in your shell before running `larp.exe ru
 | `LARP_HOST_MAX_WAVE` | `32`, `64` | GPU max wave width | Overrides the maximum wave width assumed during shader translation when supported by the adapter. |
 | `LARP_HOST_RDNA` | `0`, `1` | `0` | `larp translate`: enables AMD RDNA float forms offline without creating a D3D12 device. |
 | `LARP_FSR_VERSION` | version prefix (e.g. `3`, `3.1`, `4.0.1`) | runtime default | Forces a specific FidelityFX upscaler provider version via `ffxOverrideVersion` (`VICTORY_FSR_VERSION` maps here; also selectable directly in `F1` / `F10 → Upscaling`). |
+| `LARP_DLSS5` | `0` (off), `0.25`–`1.0` | `0` (off) | Opt-in RedDukeDev DLSS 5 Neural Rendering resolution scale around the AMD FSR dispatch. Requires the complete external runtime and a compatible FSR dispatch; does not replace FSR. See [DLSS 5 Neural Rendering](dlss5-neural-rendering.md). |
+| `LARP_DLSS5_*` | See linked guide | Runtime defaults | Optional settings for stage, mode, preset, style, intensity, tone/structure, temporal behavior, input encoding and exposure. |
+| `LARP_DLSS5_DIR` | folder path | `<MiniXS.exe dir>\dlss5nr` | Path to another complete RedDukeDev 1.4.1 runtime folder. The default lookup also checks `<MiniXS.exe dir>\OptiScaler\dlss5nr`. |
 | `LARP_AUDIO_OFFLOAD` | `0`, `1` | `1` | Global toggle for asynchronous APU Opus decode and DSP convolution worker threads (`VICTORY_AUDIO_OFFLOAD` maps here). |
 | `LARP_APU_ASYNC` | `0`, `1` | `1` | Offloads APU Opus decoding and sample-rate conversion to bounded worker threads (`VICTORY_APU_ASYNC` maps here). |
 | `LARP_APU_THREADS` | `1..16` | `4` | Worker thread count for asynchronous APU decoding (`VICTORY_APU_THREADS` maps here). |

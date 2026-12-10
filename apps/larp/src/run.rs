@@ -24,6 +24,9 @@ pub fn run(
     larp_hle::keep_low_memory();
     // A title that relaunched itself: the old process must be gone first.
     larp_hle::modules::lifecycle::wait_for_previous();
+    if execute {
+        larp_hle::neural::log_configuration();
+    }
     let cfg = larp_core::Config::load()?;
     let original = std::fs::read(exe).with_context(|| format!("reading {}", exe.display()))?;
     let prepared = larp_loader::prepare(&original)?;
@@ -314,9 +317,9 @@ pub fn run(
     let _title_watchdog = quiet_title_watchdog(image.base(), &original_hash);
     // SAFETY: imports are bound; from here on we run title code.
     let main = unsafe { image.clone().spawn_main(dlls, larp_hle::modules::placement::title_thread)? };
-    let code = main
-        .join()
-        .map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
+    let exit = main.join();
+    larp_hle::neural::shutdown();
+    let code = exit.map_err(|_| anyhow::anyhow!("title main thread panicked"))??;
     drop(_title_watchdog);
     larp_core::logging::out_line(&format!("title exited with {code}"));
     Ok(())

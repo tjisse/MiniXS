@@ -1,6 +1,19 @@
 MiniXS — Third-Party & Upstream Notices
 ======================================
 
+Optional DLSS 5 Neural Rendering integration
+--------------------------------------------
+
+- The host-side integration for RedDukeDev's optional DLSS 5 Neural Rendering
+  runtime is based on the implementation and user documentation in
+  `tjisse/larp-amd` commit `1853c86` ("Add optional DLSS 5 Neural Rendering
+  around AMD FSR"). The ported MiniXS host code is distributed under this
+  repository's GPL-3.0-or-later license.
+- Provenance: https://github.com/tjisse/larp-amd/commit/1853c86
+- The external runtime is RedDukeDev's separate 1.4.1 release. It is not
+  included with MiniXS; obtain it separately and follow its license and terms:
+  https://github.com/RedDukeDev/dlss5-nr-amd-custom/releases/tag/1.4.1
+
 MiniXS (formerly MiniVI) is distributed under the GNU General Public License, version 3 or later
 (GPL-3.0-or-later). See LICENSE for the full license text.
 
